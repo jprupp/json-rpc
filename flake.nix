@@ -49,7 +49,9 @@
           checks.default = hs.json-rpc;
           devShells.default = hs.shellFor {
             packages = p: [ p.json-rpc ];
-            nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack ];
+            nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack pkgs.pkg-config ];
+            # C libraries that Stack's own builds (Hackage zlib) link
+            buildInputs = [ pkgs.zlib ];
           };
         });
     in {
