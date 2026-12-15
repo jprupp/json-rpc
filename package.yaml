@@ -11,6 +11,9 @@ github: jprupp/json-rpc.git
 extra-source-files:
 - README.md
 - CHANGELOG.md
+ghc-options:
+- -Wall
+- -Wcompat
 dependencies:
 - base >=4.6 && <5
 - aeson
@@ -29,7 +32,6 @@ dependencies:
 - QuickCheck
 library:
   source-dirs: src
-  ghc-options: -Wall
   exposed-modules:
   - Network.JSONRPC
   dependencies:

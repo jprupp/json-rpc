@@ -308,7 +308,7 @@ testIncomingResponse (reqss', ver, ignore) =
     msgs = map MsgResponse responses
     sent = do
         promises <-
-            forM flatreqs $ \Request {getReqId = i} -> (,) i <$> newEmptyTMVar
+            forM [i | Request {getReqId = i} <- flatreqs] $ \i -> (,) i <$> newEmptyTMVar
         return $ M.fromList promises
     validate _ [] = return True
     validate expect (x:xs) =
