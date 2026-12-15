@@ -17,3 +17,8 @@ independent of whether it originated the connection.
 
 [Examples](https://github.com/xenog/json-rpc/tree/master/examples)
 
+
+## Building
+
+`nix build` builds the library and runs its tests; `nix develop` opens a shell with GHC and Cabal.
+`nix flake check` runs the tests again. Stack and Cabal work as usual.

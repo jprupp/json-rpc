@@ -1,0 +1,15 @@
+name: CI
+
+# Built and tested once with Stack, against the C libraries of Ubuntu, and
+# the Haddock pages built, by the shared workflow of
+# jprupp/tools: .github/workflows/haskell-stack.yml there says more.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  stack:
+    uses: jprupp/tools/.github/workflows/haskell-stack.yml@master
