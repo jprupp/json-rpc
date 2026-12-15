@@ -1,0 +1,8 @@
+# What sets json-rpc apart for haskell-dev, the development loop of
+# https://github.com/jprupp/tools: `haskell-dev build` and `docs`.
+
+# The builder of haskell-dev here: Nix. `--stack` on the command line overrides it.
+builder = "nix"
+
+# Warnings are errors in the build
+werror = true
