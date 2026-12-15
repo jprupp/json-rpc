@@ -3,7 +3,6 @@ cabal-dev
 *.o
 *.hi
 *.chi
-*.nix
 *.swp
 *.chs.h
 .virtualenv
@@ -14,3 +13,5 @@ cabal.config
 .stack-work
 *~
 dist-newstyle/
+/result
+.stack-work-docs/
