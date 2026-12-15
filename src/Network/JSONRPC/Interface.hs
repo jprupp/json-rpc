@@ -9,7 +9,7 @@ module Network.JSONRPC.Interface
   JSONRPCT
 , runJSONRPCT
 
-  -- * Conduits for encoding/decoding
+  -- * Conduits for encoding\/decoding
 , decodeConduit
 , encodeConduit
 
