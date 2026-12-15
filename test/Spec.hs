@@ -302,9 +302,7 @@ testIncomingResponse (reqss', ver, ignore) =
             f (SingleRequest rt) = [rt]
         in concatMap f reqs
     nodup = length (nubBy ((==) `on` getReqId) flatreqs) == length flatreqs
-    respond (Request v _ p i) = Response v p i
-    respond _ = undefined
-    responses = map respond flatreqs
+    responses = [Response v p i | Request v _ p i <- flatreqs]
     msgs = map MsgResponse responses
     sent = do
         promises <-
@@ -368,7 +366,7 @@ testSendBatchRequest (reqnotres, ver, ignore) =
     resmap = M.fromList $ map (first toJSON) reqnotres
     respond (Request v _ _ i) (Left y)  = Just $ ResponseError v y i
     respond (Request v _ _ i) (Right y) = Just $ Response v y i
-    respond _ _                         = undefined
+    respond _ _                         = Nothing
     fulfill req sent =
         F.forM_ (getReqId req `M.lookup` sent) $ \p ->
             putTMVar p $

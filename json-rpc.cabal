@@ -152,7 +152,7 @@ executable time-server
     , vector
   default-language: Haskell2010
 
-test-suite test-json-rpc
+test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
