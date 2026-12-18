@@ -23,7 +23,9 @@
     tests = [ ./test ];
     perSystem = pkgs: {
       # pkg-config and zlib: the C library that Stack's own builds (Hackage zlib) link
-      shellTools = [ pkgs.pkg-config pkgs.zlib ];
+      shellTools = [ pkgs.pkg-config ];
+      # C libraries that Stack's own builds (Hackage zlib) link
+      shellLibraries = [ pkgs.zlib ];
     };
   };
 }
