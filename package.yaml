@@ -14,30 +14,30 @@ extra-source-files:
 ghc-options:
 - -Wall
 - -Wcompat
+- -Wunused-packages
 dependencies:
 - base >=4.6 && <5
-- aeson
-- attoparsec-aeson
-- bytestring
-- conduit
-- conduit-extra
-- monad-logger
-- mtl
-- stm-conduit
-- text
-- time
-- unliftio
-- unordered-containers
-- vector
-- QuickCheck
 library:
   source-dirs: src
   exposed-modules:
   - Network.JSONRPC
   dependencies:
+  - aeson
   - attoparsec
+  - attoparsec-aeson
+  - bytestring
+  - conduit
+  - conduit-extra
   - deepseq
   - hashable
+  - monad-logger
+  - mtl
+  - QuickCheck
+  - stm-conduit
+  - text
+  - unliftio
+  - unordered-containers
+  - vector
 tests:
   spec:
     main: Spec.hs
@@ -48,21 +48,56 @@ tests:
     - -with-rtsopts=-N
     dependencies:
     - json-rpc
+    - aeson
+    - bytestring
+    - conduit
     - hspec
+    - monad-logger
+    - mtl
+    - QuickCheck
+    - stm-conduit
+    - unliftio
+    - unordered-containers
 executables:
   concurrent-client:
     main: examples/concurrent-client.hs
     dependencies:
     - json-rpc
+    - aeson
+    - conduit-extra
+    - monad-logger
+    - text
+    - time
+    - unliftio
   concurrent-server:
     main: examples/concurrent-server.hs
     dependencies:
     - json-rpc
+    - aeson
+    - conduit-extra
+    - monad-logger
+    - mtl
+    - text
+    - time
+    - unliftio
   time-client:
     main: examples/time-client.hs
     dependencies:
     - json-rpc
+    - aeson
+    - conduit-extra
+    - monad-logger
+    - mtl
+    - text
+    - time
+    - unliftio
   time-server:
     main: examples/time-server.hs
     dependencies:
     - json-rpc
+    - aeson
+    - conduit-extra
+    - monad-logger
+    - mtl
+    - text
+    - time

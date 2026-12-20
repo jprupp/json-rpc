@@ -34,7 +34,7 @@ library
       Paths_json_rpc
   hs-source-dirs:
       src
-  ghc-options: -Wall -Wcompat
+  ghc-options: -Wall -Wcompat -Wunused-packages
   build-depends:
       QuickCheck
     , aeson
@@ -50,7 +50,6 @@ library
     , mtl
     , stm-conduit
     , text
-    , time
     , unliftio
     , unordered-containers
     , vector
@@ -60,96 +59,66 @@ executable concurrent-client
   main-is: examples/concurrent-client.hs
   other-modules:
       Paths_json_rpc
-  ghc-options: -Wall -Wcompat
+  ghc-options: -Wall -Wcompat -Wunused-packages
   build-depends:
-      QuickCheck
-    , aeson
-    , attoparsec-aeson
+      aeson
     , base >=4.6 && <5
-    , bytestring
-    , conduit
     , conduit-extra
     , json-rpc
     , monad-logger
-    , mtl
-    , stm-conduit
     , text
     , time
     , unliftio
-    , unordered-containers
-    , vector
   default-language: Haskell2010
 
 executable concurrent-server
   main-is: examples/concurrent-server.hs
   other-modules:
       Paths_json_rpc
-  ghc-options: -Wall -Wcompat
+  ghc-options: -Wall -Wcompat -Wunused-packages
   build-depends:
-      QuickCheck
-    , aeson
-    , attoparsec-aeson
+      aeson
     , base >=4.6 && <5
-    , bytestring
-    , conduit
     , conduit-extra
     , json-rpc
     , monad-logger
     , mtl
-    , stm-conduit
     , text
     , time
     , unliftio
-    , unordered-containers
-    , vector
   default-language: Haskell2010
 
 executable time-client
   main-is: examples/time-client.hs
   other-modules:
       Paths_json_rpc
-  ghc-options: -Wall -Wcompat
+  ghc-options: -Wall -Wcompat -Wunused-packages
   build-depends:
-      QuickCheck
-    , aeson
-    , attoparsec-aeson
+      aeson
     , base >=4.6 && <5
-    , bytestring
-    , conduit
     , conduit-extra
     , json-rpc
     , monad-logger
     , mtl
-    , stm-conduit
     , text
     , time
     , unliftio
-    , unordered-containers
-    , vector
   default-language: Haskell2010
 
 executable time-server
   main-is: examples/time-server.hs
   other-modules:
       Paths_json_rpc
-  ghc-options: -Wall -Wcompat
+  ghc-options: -Wall -Wcompat -Wunused-packages
   build-depends:
-      QuickCheck
-    , aeson
-    , attoparsec-aeson
+      aeson
     , base >=4.6 && <5
-    , bytestring
-    , conduit
     , conduit-extra
     , json-rpc
     , monad-logger
     , mtl
-    , stm-conduit
     , text
     , time
-    , unliftio
-    , unordered-containers
-    , vector
   default-language: Haskell2010
 
 test-suite spec
@@ -159,23 +128,18 @@ test-suite spec
       Paths_json_rpc
   hs-source-dirs:
       test
-  ghc-options: -Wall -Wcompat -threaded -rtsopts -with-rtsopts=-N
+  ghc-options: -Wall -Wcompat -Wunused-packages -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       QuickCheck
     , aeson
-    , attoparsec-aeson
     , base >=4.6 && <5
     , bytestring
     , conduit
-    , conduit-extra
     , hspec
     , json-rpc
     , monad-logger
     , mtl
     , stm-conduit
-    , text
-    , time
     , unliftio
     , unordered-containers
-    , vector
   default-language: Haskell2010
