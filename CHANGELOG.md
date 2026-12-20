@@ -4,9 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 2.0.0 - Unreleased
 
 ### Changed
+- Breaking: no more `JSONRPCT` monad transformer and no more `runJSONRPCT`.
+  The `Session` is an explicit first argument of `sendRequest`, `sendBatchRequest`,
+  `receiveRequest`, `receiveBatchRequest`, `sendResponse`, `sendBatchResponse`,
+  `sendMessage` and `processIncoming`. `jsonrpcTCPClient` and `jsonrpcTCPServer` take
+  an action `Session -> m a`. `withSession` replaces `runJSONRPCT` for other transports.
+- Breaking: the library no longer uses `monad-logger`. You provide a `Logger`
+  (`Level -> Text -> IO ()`), taken by `withSession`, `jsonrpcTCPClient`, `jsonrpcTCPServer`,
+  `initSession` and `decodeConduit`. Functions need only `MonadIO`. The new `Level`
+  constructor `Error` clashes with `Data.Aeson`'s `Result(Error)`: import one qualified or hide it.
+- The library no longer depends on `mtl`, `transformers` (directly) or `monad-logger`.
+- Migration: instead of running in `JSONRPCT`, pass the `Session` explicitly and pass
+  a `Logger` where you used a logging monad (`\_ _ -> pure ()` to ignore messages).
 - The library no longer depends on `time`, which only the examples use.
 - One list of dependencies per component (library, test suite, each example),
   checked with `-Wunused-packages`.

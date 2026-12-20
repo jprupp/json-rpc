@@ -2,12 +2,14 @@
 {-# LANGUAGE LambdaCase            #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE OverloadedStrings     #-}
-{-# LANGUAGE TemplateHaskell       #-}
 -- | Interface for JSON-RPC.
 module Network.JSONRPC.Interface
 ( -- * Establish JSON-RPC context
-  JSONRPCT
-, runJSONRPCT
+  withSession
+
+  -- * Logging
+, Level(..)
+, Logger
 
   -- * Conduits for encoding\/decoding
 , decodeConduit
@@ -36,10 +38,7 @@ module Network.JSONRPC.Interface
 ) where
 
 import           Control.Monad
-import           Control.Monad.Logger
-import           Control.Monad.Reader
-import           Control.Monad.State
-import           Data.Aeson
+import           Data.Aeson                 hiding (Error)
 import           Data.Aeson.Parser
 import           Data.Aeson.Types           (parseMaybe)
 import           Data.Attoparsec.ByteString
@@ -55,9 +54,17 @@ import qualified Data.Foldable              as F
 import           Data.HashMap.Strict        (HashMap)
 import qualified Data.HashMap.Strict        as M
 import           Data.Maybe
+import           Data.Text                  (Text)
 import qualified Data.Vector                as V
 import           Network.JSONRPC.Data
 import           UnliftIO
+
+-- | Severity of a log message.
+data Level = Debug | Info | Warn | Error
+    deriving (Eq, Ord, Show)
+
+-- | Logging function that the caller provides.
+type Logger = Level -> Text -> IO ()
 
 type SentRequests = HashMap Id (TMVar (Maybe Response))
 
@@ -68,14 +75,11 @@ data Session = Session { inCh     :: TBMChan (Either Response Value)
                        , sentReqs :: TVar SentRequests
                        , rpcVer   :: Ver
                        , dead     :: TVar Bool
+                       , logger   :: Logger
                        }
 
--- Context for JSON-RPC connection.  Connection will remain active as long
--- as context is maintaned.
-type JSONRPCT = ReaderT Session
-
-initSession :: Ver -> Bool -> STM Session
-initSession v ignore =
+initSession :: Ver -> Bool -> Logger -> STM Session
+initSession v ignore lg =
     Session <$> newTBMChan 128
             <*> newTBMChan 128
             <*> (if ignore then return Nothing else Just <$> newTBMChan 128)
@@ -83,69 +87,73 @@ initSession v ignore =
             <*> newTVar M.empty
             <*> return v
             <*> newTVar False
+            <*> return lg
+
+-- Log a message, tagged with the library name.
+logWith :: MonadIO m => Logger -> Level -> Text -> m ()
+logWith lg lvl msg = liftIO . lg lvl $ "json-rpc: " <> msg
 
 -- Conduit to encode JSON to ByteString.
-encodeConduit :: (ToJSON j, MonadLogger m) => ConduitT j ByteString m ()
+encodeConduit :: (ToJSON j, Monad m) => ConduitT j ByteString m ()
 encodeConduit = CL.mapM $ \m -> return . L8.toStrict $ encode m
 
 -- | Conduit to decode incoming messages.  Left Response indicates
 -- a response to send back to sender if parsing JSON fails.
-decodeConduit :: MonadLogger m
-              => Ver -> ConduitT ByteString (Either Response Value) m ()
-decodeConduit ver = evalStateT loop Nothing where
-    loop = lift await >>= maybe flush (process False)
-    flush = get >>= maybe (return ()) (handl True . ($ B8.empty))
-    process b = runParser >=> handl b
-    runParser ck = maybe (parse json ck) ($ ck) <$> get <* put Nothing
+decodeConduit :: MonadIO m
+              => Logger -> Ver -> ConduitT ByteString (Either Response Value) m ()
+decodeConduit lg ver = loop Nothing where
+    -- The state is the continuation of the parser, if a message is partial.
+    loop st = await >>= maybe (flush st) (process False st)
+    flush st = maybe (return ()) (handl True st . ($ B8.empty)) st
+    process b st ck = handl b Nothing $ maybe (parse json ck) ($ ck) st
 
-    handl True (Fail "" _ _) =
-        $logDebugS "json-rpc" "ignoring null string at end of incoming data"
-    handl b (Fail i _ _) = do
-        $logErrorS "json-rpc" "error parsing incoming message"
-        lift . yield . Left $ OrphanError ver (errorParse i)
-        unless b loop
-    handl _ (Partial k) = put (Just k) >> loop
-    handl b (Done rest v) = do
-        lift $ yield $ Right v
+    handl True _ (Fail "" _ _) =
+        logWith lg Debug "ignoring null string at end of incoming data"
+    handl b st (Fail i _ _) = do
+        logWith lg Error "error parsing incoming message"
+        yield . Left $ OrphanError ver (errorParse i)
+        unless b $ loop st
+    handl _ _ (Partial k) = loop (Just k)
+    handl b st (Done rest v) = do
+        yield $ Right v
         if B8.null rest
-           then unless b loop
-           else process b rest
+           then unless b $ loop st
+           else process b st rest
 
 -- | Process incoming messages. Do not use this directly unless you know
 -- what you are doing. This is an internal function.
-processIncoming :: (Functor m, MonadLoggerIO m) => JSONRPCT m ()
-processIncoming =
-    ask >>= \qs ->
-        join . liftIO . atomically $
-        readTBMChan (inCh qs) >>= \case
-            Nothing -> flush qs
-            Just vE ->
-                case vE of
-                    Right v@Object {} -> do
-                        single qs v
-                        return $ do
-                            $logDebugS "json-rpc" "received message"
-                            processIncoming
-                    Right v@(Array a) -> do
-                        if V.null a
-                            then do
-                                let e = OrphanError (rpcVer qs) (errorInvalid v)
-                                writeTBMChan (outCh qs) $ MsgResponse e
-                            else batch qs (V.toList a)
-                        return $ do
-                            $logDebugS "json-rpc" "received batch"
-                            processIncoming
-                    Right v -> do
-                        let e = OrphanError (rpcVer qs) (errorInvalid v)
-                        writeTBMChan (outCh qs) $ MsgResponse e
-                        return $ do
-                            $logWarnS "json-rpc" "got invalid message"
-                            processIncoming
-                    Left e -> do
-                        writeTBMChan (outCh qs) $ MsgResponse e
-                        return $ do
-                            $logWarnS "json-rpc" "error parsing JSON"
-                            processIncoming
+processIncoming :: (Functor m, MonadIO m) => Session -> m ()
+processIncoming sess =
+    join . liftIO . atomically $
+    readTBMChan (inCh sess) >>= \case
+        Nothing -> flush sess
+        Just vE ->
+            case vE of
+                Right v@Object {} -> do
+                    single sess v
+                    return $ do
+                        logWith (logger sess) Debug "received message"
+                        processIncoming sess
+                Right v@(Array a) -> do
+                    if V.null a
+                        then do
+                            let e = OrphanError (rpcVer sess) (errorInvalid v)
+                            writeTBMChan (outCh sess) $ MsgResponse e
+                        else batch sess (V.toList a)
+                    return $ do
+                        logWith (logger sess) Debug "received batch"
+                        processIncoming sess
+                Right v -> do
+                    let e = OrphanError (rpcVer sess) (errorInvalid v)
+                    writeTBMChan (outCh sess) $ MsgResponse e
+                    return $ do
+                        logWith (logger sess) Warn "got invalid message"
+                        processIncoming sess
+                Left e -> do
+                    writeTBMChan (outCh sess) $ MsgResponse e
+                    return $ do
+                        logWith (logger sess) Warn "error parsing JSON"
+                        processIncoming sess
   where
     flush qs = do
         m <- readTVar $ sentReqs qs
@@ -154,8 +162,8 @@ processIncoming =
         writeTVar (dead qs) True
         mapM_ ((`putTMVar` Nothing) . snd) $ M.toList m
         return $ do
-            $logDebugS "json-rpc" "session is now dead"
-            unless (M.null m) $ $logErrorS "json-rpc" "requests remained unfulfilled"
+            logWith (logger qs) Debug "session is now dead"
+            unless (M.null m) $ logWith (logger qs) Error "requests remained unfulfilled"
     batch qs vs = do
         ts <- catMaybes <$> forM vs (process qs)
         unless (null ts) $
@@ -214,22 +222,22 @@ processIncoming =
 -- | Returns Nothing if did not receive response, could not parse it, or
 -- request is a notification. Just Left contains the error object returned
 -- by server if any. Just Right means response was received just right.
-sendRequest :: (MonadLoggerIO m , ToJSON q, ToRequest q, FromResponse r)
-            => q -> JSONRPCT m (Maybe (Either ErrorObj r))
-sendRequest q = sendBatchRequest [q] >>= \case
+sendRequest :: (MonadIO m, ToJSON q, ToRequest q, FromResponse r)
+            => Session -> q -> m (Maybe (Either ErrorObj r))
+sendRequest qs q = sendBatchRequest qs [q] >>= \case
   [] -> return Nothing
   x:_ -> return x
 
 -- | Send multiple requests in a batch. If only a single request, do not
 -- put it in a batch.
-sendBatchRequest :: (MonadLoggerIO m, ToJSON q, ToRequest q, FromResponse r)
-                 => [q] -> JSONRPCT m [Maybe (Either ErrorObj r)]
-sendBatchRequest qs = do
-    v <- reader rpcVer
-    l <- reader lastId
-    s <- reader sentReqs
-    o <- reader outCh
-    k <- reader dead
+sendBatchRequest :: (MonadIO m, ToJSON q, ToRequest q, FromResponse r)
+                 => Session -> [q] -> m [Maybe (Either ErrorObj r)]
+sendBatchRequest session qs = do
+    let v = rpcVer session
+        l = lastId session
+        s = sentReqs session
+        o = outCh session
+        k = dead session
     aps <- liftIO . atomically $ do
         d <- readTVar k
         aps <- forM qs $ \q ->
@@ -250,8 +258,8 @@ sendBatchRequest qs = do
             as  -> unless d $ writeTBMChan o $ MsgBatch $ map MsgRequest as
         return aps
     if null aps
-        then $logDebugS "json-rpc" "no responses pending"
-        else $logDebugS "json-rpc" "listening for responses if pending"
+        then logWith (logger session) Debug "no responses pending"
+        else logWith (logger session) Debug "listening for responses if pending"
     liftIO . atomically $ forM aps $ \(a, pM) ->
         case pM of
             Nothing -> return Nothing
@@ -268,70 +276,69 @@ sendBatchRequest qs = do
 -- | Receive requests from remote endpoint. Returns Nothing if incoming
 -- channel is closed or has never been opened. Will reject incoming request
 -- if sent in a batch.
-receiveRequest :: MonadLoggerIO m => JSONRPCT m (Maybe Request)
-receiveRequest = do
-    bt <- receiveBatchRequest
+receiveRequest :: MonadIO m => Session -> m (Maybe Request)
+receiveRequest qs = do
+    bt <- receiveBatchRequest qs
     case bt of
         Nothing -> return Nothing
         Just (SingleRequest q) -> return $ Just q
         Just BatchRequest{} -> do
-            v <- reader rpcVer
             let e = errorInvalid $ String "not accepting batches"
-                m = OrphanError v e
-            sendResponse m
+                m = OrphanError (rpcVer qs) e
+            sendResponse qs m
             return Nothing
 
 -- | Receive batch of requests. Will also accept single requests.
-receiveBatchRequest :: MonadLoggerIO m => JSONRPCT m (Maybe BatchRequest)
-receiveBatchRequest = do
-    chM <- reader reqCh
-    case chM of
+receiveBatchRequest :: MonadIO m => Session -> m (Maybe BatchRequest)
+receiveBatchRequest qs =
+    case reqCh qs of
         Just ch -> do
-            $logDebugS "json-rpc" "listening for a new request"
+            logWith (logger qs) Debug "listening for a new request"
             liftIO . atomically $ readTBMChan ch
         Nothing -> do
-            $logErrorS "json-rpc" "ignoring requests from remote endpoint"
+            logWith (logger qs) Error "ignoring requests from remote endpoint"
             return Nothing
 
 -- | Send response message. Do not use to respond to a batch of requests.
-sendResponse :: MonadLoggerIO m => Response -> JSONRPCT m ()
-sendResponse r = do
-    o <- reader outCh
-    liftIO . atomically . writeTBMChan o $ MsgResponse r
+sendResponse :: MonadIO m => Session -> Response -> m ()
+sendResponse qs r =
+    liftIO . atomically . writeTBMChan (outCh qs) $ MsgResponse r
 
 -- | Send batch of responses. Use to respond to a batch of requests.
-sendBatchResponse :: MonadLoggerIO m => BatchResponse -> JSONRPCT m ()
-sendBatchResponse (BatchResponse rs) = do
-    o <- reader outCh
-    liftIO . atomically . writeTBMChan o $ MsgBatch $ map MsgResponse rs
-sendBatchResponse (SingleResponse r) = do
-    o <- reader outCh
-    liftIO . atomically . writeTBMChan o $ MsgResponse r
+sendBatchResponse :: MonadIO m => Session -> BatchResponse -> m ()
+sendBatchResponse qs (BatchResponse rs) =
+    liftIO . atomically . writeTBMChan (outCh qs) $ MsgBatch $ map MsgResponse rs
+sendBatchResponse qs (SingleResponse r) =
+    liftIO . atomically . writeTBMChan (outCh qs) $ MsgResponse r
 
 -- | Send any message. Do not use this. Use the other high-level functions
 -- instead. Will not track request ids. Incoming responses to requests sent
 -- using this method will be ignored.
-sendMessage :: MonadLoggerIO m => Message -> JSONRPCT m ()
-sendMessage msg = reader outCh >>= liftIO . atomically . (`writeTBMChan` msg)
+sendMessage :: MonadIO m => Session -> Message -> m ()
+sendMessage qs msg = liftIO . atomically $ writeTBMChan (outCh qs) msg
 
 -- | Create JSON-RPC session around conduits from transport layer.  When
--- context exits session disappears.
-runJSONRPCT ::
-       (MonadLoggerIO m, MonadUnliftIO m)
+-- the action returns the session disappears.
+withSession ::
+       (MonadIO m, MonadUnliftIO m)
     => Ver -- ^ JSON-RPC version
     -> Bool -- ^ Ignore incoming requests/notifs
+    -> Logger -- ^ Logging function
     -> ConduitT ByteString Void m () -- ^ Sink to send messages
     -> ConduitT () ByteString m () -- ^ Source to receive messages from
-    -> JSONRPCT m a -- ^ JSON-RPC action
+    -> (Session -> m a) -- ^ JSON-RPC action, given the session
     -> m a -- ^ Output of action
-runJSONRPCT ver ignore snk src f = do
-    qs <- liftIO . atomically $ initSession ver ignore
+withSession ver ignore lg snk src f = do
+    qs <- liftIO . atomically $ initSession ver ignore lg
     let inSnk  = sinkTBMChan (inCh qs)
         outSrc = sourceTBMChan (outCh qs)
-    withAsync ((runConduit $ src .| decodeConduit ver .| inSnk) >> liftIO (atomically $ closeTBMChan $ inCh qs)) $ const $
+    let reader = do
+            runConduit $ src .| decodeConduit lg ver .| inSnk
+            liftIO . atomically . closeTBMChan $ inCh qs
+    withAsync reader $ const $
         withAsync (runConduit $ outSrc .| encodeConduit .| snk) $ \o ->
-            withAsync (runReaderT processIncoming qs) $ const $ do
-                a <- runReaderT f qs
+            withAsync (processIncoming qs) $ const $ do
+                a <- f qs
                 liftIO $ do
                     atomically . closeTBMChan $ outCh qs
                     _ <- wait o
@@ -347,22 +354,24 @@ cr = CL.map (`B8.snoc` '\n')
 
 -- | TCP client transport for JSON-RPC.
 jsonrpcTCPClient
-    :: (MonadLoggerIO m, MonadUnliftIO m)
+    :: (MonadIO m, MonadUnliftIO m)
     => Ver            -- ^ JSON-RPC version
     -> Bool           -- ^ Ignore incoming requests or notifications
+    -> Logger         -- ^ Logging function
     -> ClientSettings -- ^ Connection settings
-    -> JSONRPCT m a   -- ^ JSON-RPC action
+    -> (Session -> m a) -- ^ JSON-RPC action, given the session
     -> m a            -- ^ Output of action
-jsonrpcTCPClient ver ignore cs f = runGeneralTCPClient cs $ \ad ->
-    runJSONRPCT ver ignore (cr .| appSink ad) (appSource ad) f
+jsonrpcTCPClient ver ignore lg cs f = runGeneralTCPClient cs $ \ad ->
+    withSession ver ignore lg (cr .| appSink ad) (appSource ad) f
 
 -- | TCP server transport for JSON-RPC.
 jsonrpcTCPServer
-    :: (MonadLoggerIO m, MonadUnliftIO m)
+    :: (MonadIO m, MonadUnliftIO m)
     => Ver             -- ^ JSON-RPC version
     -> Bool            -- ^ Ignore incoming requests or notifications
+    -> Logger          -- ^ Logging function
     -> ServerSettings  -- ^ Connection settings
-    -> JSONRPCT m ()   -- ^ Action to perform on connecting client thread
+    -> (Session -> m ()) -- ^ Action to perform on connecting client thread, given the session
     -> m a
-jsonrpcTCPServer ver ignore ss f = runGeneralTCPServer ss $ \cl ->
-    runJSONRPCT ver ignore (cr .| appSink cl) (appSource cl) f
+jsonrpcTCPServer ver ignore lg ss f = runGeneralTCPServer ss $ \cl ->
+    withSession ver ignore lg (cr .| appSink cl) (appSource cl) f

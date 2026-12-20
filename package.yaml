@@ -1,5 +1,5 @@
 name: json-rpc
-version: 1.1.4
+version: 2.0.0
 synopsis: Fully-featured JSON-RPC 2.0 library
 description: Please see the README on GitHub at <https://github.com/jprupp/json-rpc#readme>
 category: Network
@@ -30,8 +30,6 @@ library:
   - conduit-extra
   - deepseq
   - hashable
-  - monad-logger
-  - mtl
   - QuickCheck
   - stm-conduit
   - text
@@ -52,8 +50,6 @@ tests:
     - bytestring
     - conduit
     - hspec
-    - monad-logger
-    - mtl
     - QuickCheck
     - stm-conduit
     - unliftio
@@ -65,7 +61,6 @@ executables:
     - json-rpc
     - aeson
     - conduit-extra
-    - monad-logger
     - text
     - time
     - unliftio
@@ -75,8 +70,6 @@ executables:
     - json-rpc
     - aeson
     - conduit-extra
-    - monad-logger
-    - mtl
     - text
     - time
     - unliftio
@@ -86,8 +79,6 @@ executables:
     - json-rpc
     - aeson
     - conduit-extra
-    - monad-logger
-    - mtl
     - text
     - time
     - unliftio
@@ -97,7 +88,5 @@ executables:
     - json-rpc
     - aeson
     - conduit-extra
-    - monad-logger
-    - mtl
     - text
     - time

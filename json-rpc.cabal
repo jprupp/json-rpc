@@ -5,7 +5,7 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           json-rpc
-version:        1.1.4
+version:        2.0.0
 synopsis:       Fully-featured JSON-RPC 2.0 library
 description:    Please see the README on GitHub at <https://github.com/jprupp/json-rpc#readme>
 category:       Network
@@ -46,8 +46,6 @@ library
     , conduit-extra
     , deepseq
     , hashable
-    , monad-logger
-    , mtl
     , stm-conduit
     , text
     , unliftio
@@ -65,7 +63,6 @@ executable concurrent-client
     , base >=4.6 && <5
     , conduit-extra
     , json-rpc
-    , monad-logger
     , text
     , time
     , unliftio
@@ -81,8 +78,6 @@ executable concurrent-server
     , base >=4.6 && <5
     , conduit-extra
     , json-rpc
-    , monad-logger
-    , mtl
     , text
     , time
     , unliftio
@@ -98,8 +93,6 @@ executable time-client
     , base >=4.6 && <5
     , conduit-extra
     , json-rpc
-    , monad-logger
-    , mtl
     , text
     , time
     , unliftio
@@ -115,8 +108,6 @@ executable time-server
     , base >=4.6 && <5
     , conduit-extra
     , json-rpc
-    , monad-logger
-    , mtl
     , text
     , time
   default-language: Haskell2010
@@ -137,8 +128,6 @@ test-suite spec
     , conduit
     , hspec
     , json-rpc
-    , monad-logger
-    , mtl
     , stm-conduit
     , unliftio
     , unordered-containers

@@ -5,8 +5,6 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 import           Control.Arrow
 import           Control.Monad
-import           Control.Monad.Logger
-import           Control.Monad.Reader
 import           Data.Aeson
 import           Data.Aeson.Types
 import qualified Data.ByteString         as B
@@ -149,7 +147,7 @@ testEncodeConduit :: [Message] -> Property
 testEncodeConduit msgs =
     monadicIO $ do
         rt <-
-            run . runNoLoggingT $ do
+            run $ do
                 bs <-
                     runConduit $
                     CL.sourceList msgs .| encodeConduit .| CL.consume
@@ -160,8 +158,8 @@ testDecodeConduit :: ([Message], Ver) -> Property
 testDecodeConduit (msgs, ver) =
     monadicIO $ do
         rt <-
-            run . runNoLoggingT . runConduit $
-            CL.sourceList (buffer encoded) .| decodeConduit ver .| CL.consume
+            run . runConduit $
+            CL.sourceList (buffer encoded) .| decodeConduit nolog ver .| CL.consume
         assert $ rt == map (Right . toJSON) msgs
   where
     encoded = B.concat $ map (L.toStrict . encode) msgs
@@ -173,8 +171,8 @@ testDecodeGarbageConduit :: ([[Word8]], Ver) -> Property
 testDecodeGarbageConduit (ss, ver) =
     monadicIO $ do
         _ <-
-            run . runNoLoggingT . runConduit $
-            CL.sourceList bss .| decodeConduit ver .| CL.consume
+            run . runConduit $
+            CL.sourceList bss .| decodeConduit nolog ver .| CL.consume
     -- Just getting here without crashing is enough
         assert True
   where
@@ -183,11 +181,11 @@ testDecodeGarbageConduit (ss, ver) =
 testProcessIncoming :: ([Either Response Message], Ver, Bool)
                     -> Property
 testProcessIncoming (msgs, ver, ignore) = monadicIO $ do
-    rt <- run $ runNoLoggingT $ do
+    rt <- run $ do
         expect <- liftIO . atomically $ newTMChan
-        qs <- liftIO . atomically $ initSession ver ignore
+        qs <- liftIO . atomically $ initSession ver ignore nolog
         withAsync (cli qs expect msgs) $ \c -> do
-            runReaderT processIncoming qs
+            processIncoming qs
             wait c
         validate expect True
     assert rt
@@ -276,16 +274,16 @@ testProcessIncoming (msgs, ver, ignore) = monadicIO $ do
 
 testIncomingResponse :: ([ReqList], Ver, Bool) -> Property
 testIncomingResponse (reqss', ver, ignore) =
-    nodup ==> monadicIO . run . runNoLoggingT $ do
+    nodup ==> monadicIO . run $ do
         expect <- liftIO $ atomically newTMChan
         qs <-
             liftIO . atomically $ do
-                qs <- initSession ver ignore
+                qs <- initSession ver ignore nolog
                 s <- sent
                 writeTVar (sentReqs qs) s
                 return qs
         withAsync (cli qs expect msgs) $ \c -> do
-            runReaderT processIncoming qs
+            processIncoming qs
             wait c
         valid <- validate expect responses
         unless valid (error "Could not validate expected responses")
@@ -353,11 +351,10 @@ testSendBatchRequest :: ([(ReqNot, Either ErrorObj Value)], Ver, Bool)
 testSendBatchRequest (reqnotres, ver, ignore) =
     nonull ==> monadicIO $ do
         rs <-
-            run $
-            runNoLoggingT $ do
-                qs <- liftIO . atomically $ initSession ver ignore
+            run $ do
+                qs <- liftIO . atomically $ initSession ver ignore nolog
                 withAsync (cli qs) $ \c -> do
-                    rs <- runReaderT (sendBatchRequest $ map fst reqnotres) qs
+                    rs <- sendBatchRequest qs $ map fst reqnotres
                     wait c
                     return (rs :: [Maybe (Either ErrorObj Value)])
         assert $ length rs == length reqnotres
@@ -387,10 +384,10 @@ testReceiveRequest :: ([BatchRequest], Ver, Bool) -> Property
 testReceiveRequest (reqs, ver, ignore) =
     monadicIO $ do
         rt <-
-            run . runNoLoggingT $ do
-                qs <- liftIO . atomically $ initSession ver ignore
+            run $ do
+                qs <- liftIO . atomically $ initSession ver ignore nolog
                 withAsync (send qs) $ \c -> do
-                    res <- runReaderT receive qs
+                    res <- receive qs
                     wait c
                     return res
         assert $ and rt
@@ -399,17 +396,16 @@ testReceiveRequest (reqs, ver, ignore) =
         F.forM_ (reqCh qs) $ \qch -> do
             forM_ reqs $ liftIO . atomically . writeTBMChan qch
             liftIO . atomically $ closeTBMChan qch
-    receive =
+    receive qs =
         forM reqs $ \q -> do
-            t <- receiveRequest
+            t <- receiveRequest qs
             if ignore
                 then return $ isNothing t
                 else case q of
                          SingleRequest {} ->
                              return $ Just q == fmap SingleRequest t
                          BatchRequest {} -> do
-                             ch <- reader outCh
-                             m <- liftIO . atomically $ readTBMChan ch
+                             m <- liftIO . atomically $ readTBMChan (outCh qs)
                              case m of
                                  Just (MsgResponse OrphanError {}) ->
                                      return $ isNothing t
@@ -418,10 +414,10 @@ testReceiveRequest (reqs, ver, ignore) =
 
 testReceiveBatchRequest :: ([BatchRequest], Ver, Bool) -> Property
 testReceiveBatchRequest (reqs, ver, ignore) = monadicIO $ do
-    rt <- run $ runNoLoggingT $ do
-        qs <- liftIO . atomically $ initSession ver ignore
+    rt <- run $ do
+        qs <- liftIO . atomically $ initSession ver ignore nolog
         withAsync (send qs) $ \c -> do
-            rt <- runReaderT receive qs
+            rt <- receive qs
             wait c
             return rt
     if ignore
@@ -431,35 +427,35 @@ testReceiveBatchRequest (reqs, ver, ignore) = monadicIO $ do
     send qs = F.forM_ (reqCh qs) $ \qch -> do
         forM_ reqs $ liftIO . atomically . writeTBMChan qch
         liftIO . atomically $ closeTBMChan qch
-    receive = forM reqs $ const receiveBatchRequest
+    receive qs = forM reqs $ const $ receiveBatchRequest qs
 
 testSendResponse :: ([Response], Ver, Bool) -> Property
 testSendResponse (responses, ver, ignore) = monadicIO $ do
-    ex <- run $ runNoLoggingT $ do
-        qs <- liftIO . atomically $ initSession ver ignore
+    ex <- run $ do
+        qs <- liftIO . atomically $ initSession ver ignore nolog
         withAsync (receive qs) $ \c -> do
-            runReaderT send qs
+            send qs
             wait c
     assert $ length ex == length responses
     assert $ all isJust ex && map fromJust ex == map MsgResponse responses
   where
-    send = forM_ responses sendResponse
+    send qs = forM_ responses $ sendResponse qs
     receive qs = forM responses $ const $ liftIO . atomically $
         readTBMChan (outCh qs)
 
 testSendBatchResponse :: ([BatchResponse], Ver, Bool) -> Property
 testSendBatchResponse (responses, ver, ignore) = monadicIO $ do
-    ex <- run $ runNoLoggingT $ do
-        qs <- liftIO . atomically $ initSession ver ignore
+    ex <- run $ do
+        qs <- liftIO . atomically $ initSession ver ignore nolog
         withAsync (receive qs) $ \c -> do
-            runReaderT send qs
+            send qs
             wait c
     assert $ length ex == length responses
     assert $ all isJust ex && map fromJust ex == map msg responses
   where
     msg (BatchResponse bt) = MsgBatch $ map MsgResponse bt
     msg (SingleResponse r) = MsgResponse r
-    send = forM_ responses sendBatchResponse
+    send qs = forM_ responses $ sendBatchResponse qs
     receive qs = forM responses $ const $ liftIO . atomically $
         readTBMChan (outCh qs)
 
@@ -475,21 +471,20 @@ clientTest :: ([Value], Ver) -> Property
 clientTest (qs, ver) =
     monadicIO $ do
         rt <-
-            run $
-            runNoLoggingT $ do
+            run $ do
                 ((bso, bsi), (snk, src)) <- createChans
                 let csnk =
-                        sinkTBMChan bsi :: ConduitT B.ByteString Void (NoLoggingT IO) ()
+                        sinkTBMChan bsi :: ConduitT B.ByteString Void IO ()
                     csrc =
-                        sourceTBMChan bso :: ConduitT () B.ByteString (NoLoggingT IO) ()
+                        sourceTBMChan bso :: ConduitT () B.ByteString IO ()
                 withAsync (server snk src) $ const $ cli csnk csrc
         assert $ length rt == length qs
         assert $ null rt || all correct rt
         assert $ qs == results rt
   where
     respond q = return $ Right (q :: Value)
-    server snk src = runJSONRPCT ver False snk src (srv respond)
-    cli snk src = runJSONRPCT ver True snk src . forM qs $ sendRequest
+    server snk src = withSession ver False nolog snk src (srv respond)
+    cli snk src = withSession ver True nolog snk src $ \sn -> forM qs $ sendRequest sn
     results =
         map $ \case
             (Just (Right r)) -> r
@@ -501,8 +496,7 @@ notifTest :: ([Request], Ver) -> Property
 notifTest (qs, ver) =
     monadicIO $ do
         nt <-
-            run $
-            runNoLoggingT $ do
+            run $ do
                 ((bso, bsi), (snk, src)) <- createChans
                 let csnk = sinkTBMChan bsi
                     csrc = sourceTBMChan bso
@@ -516,9 +510,9 @@ notifTest (qs, ver) =
   where
     respond q = return $ Right (q :: Value)
     server snk src sig notifs =
-        runJSONRPCT ver False snk src (process sig notifs)
-    process sig notifs = do
-        qM <- receiveRequest
+        withSession ver False nolog snk src (process sig notifs)
+    process sig notifs sn = do
+        qM <- receiveRequest sn
         case qM of
             Nothing -> return ()
             Just q -> do
@@ -531,28 +525,31 @@ notifTest (qs, ver) =
                     Request {} -> return ()
                 rM <- buildResponse respond q
                 case rM of
-                    Nothing -> process sig notifs
-                    Just r  -> sendResponse r >> process sig notifs
+                    Nothing -> process sig notifs sn
+                    Just r  -> sendResponse sn r >> process sig notifs sn
     reqs = map MsgRequest qs
     cli sig snk src =
-        runJSONRPCT ver True snk src $ do
-            forM_ reqs sendMessage
+        withSession ver True nolog snk src $ \sn -> do
+            forM_ reqs $ sendMessage sn
             _ <-
-                sendRequest $ String "disconnect" :: JSONRPCT (NoLoggingT IO) (Maybe (Either ErrorObj Value))
+                sendRequest sn $ String "disconnect" :: IO (Maybe (Either ErrorObj Value))
             liftIO . atomically $ takeTMVar sig
     ntfs =
         flip filter qs $ \case
             Notif {} -> True
             _ -> False
 
-srv :: (MonadLoggerIO m, FromRequest q, ToJSON r)
-    => Respond q (JSONRPCT m) r -> JSONRPCT m ()
-srv respond = do
-    qM <- receiveRequest
+srv :: (MonadIO m, FromRequest q, ToJSON r)
+    => Respond q m r -> Session -> m ()
+srv respond qs = do
+    qM <- receiveRequest qs
     case qM of
         Nothing -> return ()
         Just q -> do
             rM <- buildResponse respond q
             case rM of
-                Nothing -> srv respond
-                Just r  -> sendResponse r >> srv respond
+                Nothing -> srv respond qs
+                Just r  -> sendResponse qs r >> srv respond qs
+
+nolog :: Logger
+nolog _ _ = return ()

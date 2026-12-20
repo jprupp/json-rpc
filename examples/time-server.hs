@@ -1,16 +1,16 @@
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell   #-}
 import           Control.Monad
-import           Control.Monad.Logger
-import           Control.Monad.Trans
+import           Control.Monad.IO.Class
 import           Data.Aeson.Types
 import           Data.Conduit.Network
 import qualified Data.Foldable        as F
 import           Data.Maybe
 import qualified Data.Text            as T
+import qualified Data.Text.IO         as T
 import           Data.Time.Clock
 import           Data.Time.Format
 import           Network.JSONRPC
+import           System.IO            (stderr)
 
 data Req = TimeReq | Ping deriving (Show, Eq)
 
@@ -41,30 +41,36 @@ instance ToJSON Res where
     toJSON (Time t) = toJSON $ formatTime defaultTimeLocale "%c" t
     toJSON Pong     = emptyArray
 
-respond :: MonadLoggerIO m => Respond Req m Res
+stderrLogger :: Logger
+stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
+
+debug :: MonadIO m => T.Text -> m ()
+debug = liftIO . stderrLogger Debug
+
+respond :: MonadIO m => Respond Req m Res
 respond TimeReq = (Right . Time) <$> liftIO getCurrentTime
 respond Ping    = return $ Right Pong
 
 main :: IO ()
-main = runStderrLoggingT $ do
+main = do
     let ss = serverSettings 31337 "::1"
-    jsonrpcTCPServer V2 False ss srv
+    jsonrpcTCPServer V2 False stderrLogger ss srv
 
-srv :: MonadLoggerIO m => JSONRPCT m ()
-srv = do
-    $(logDebug) "listening for new request"
-    qM <- receiveBatchRequest
+srv :: MonadIO m => Session -> m ()
+srv qs = do
+    debug "listening for new request"
+    qM <- receiveBatchRequest qs
     case qM of
         Nothing -> do
-            $(logDebug) "closed request channel, exting"
+            debug "closed request channel, exting"
             return ()
         Just (SingleRequest q) -> do
-            $(logDebug) "got request"
+            debug "got request"
             rM <- buildResponse respond q
-            F.forM_ rM sendResponse
-            srv
-        Just (BatchRequest qs) -> do
-            $(logDebug) "got request batch"
-            rs <- catMaybes `liftM` forM qs (buildResponse respond)
-            sendBatchResponse $ BatchResponse rs
-            srv
+            F.forM_ rM $ sendResponse qs
+            srv qs
+        Just (BatchRequest bq) -> do
+            debug "got request batch"
+            rs <- catMaybes `liftM` forM bq (buildResponse respond)
+            sendBatchResponse qs $ BatchResponse rs
+            srv qs

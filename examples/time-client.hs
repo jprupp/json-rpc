@@ -1,15 +1,15 @@
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell   #-}
 import           Control.Monad
-import           Control.Monad.Logger
-import           Control.Monad.Trans
+import           Control.Monad.IO.Class
 import           Data.Aeson
 import           Data.Aeson.Types     hiding (Error)
 import           Data.Conduit.Network
 import qualified Data.Text            as T
+import qualified Data.Text.IO         as T
 import           Data.Time.Clock
 import           Data.Time.Format
 import           Network.JSONRPC
+import           System.IO            (stderr)
 import           UnliftIO.Concurrent
 
 data Req = TimeReq | Ping deriving (Show, Eq)
@@ -48,24 +48,30 @@ handleResponse t =
         Just (Left e)  -> error $ fromError e
         Just (Right r) -> r
 
-req :: MonadLoggerIO m => JSONRPCT m Res
-req = do
-    tEM <- sendRequest TimeReq
-    $(logDebug) "sending time request"
+req :: MonadIO m => Session -> m Res
+req qs = do
+    tEM <- sendRequest qs TimeReq
+    debug "sending time request"
     return $ handleResponse tEM
 
-reqBatch :: MonadLoggerIO m => JSONRPCT m [Res]
-reqBatch = do
-    $(logDebug) "sending pings"
-    tEMs <- sendBatchRequest $ replicate 2 Ping
+reqBatch :: MonadIO m => Session -> m [Res]
+reqBatch qs = do
+    debug "sending pings"
+    tEMs <- sendBatchRequest qs $ replicate 2 Ping
     return $ map handleResponse tEMs
 
+stderrLogger :: Logger
+stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
+
+debug :: MonadIO m => T.Text -> m ()
+debug = liftIO . stderrLogger Debug
+
 main :: IO ()
-main = runStderrLoggingT $
-    jsonrpcTCPClient V2 True (clientSettings 31337 "::1") $ do
-        $(logDebug) "sending two time requests one second apart"
+main =
+    jsonrpcTCPClient V2 True stderrLogger (clientSettings 31337 "::1") $ \qs -> do
+        debug "sending two time requests one second apart"
         replicateM_ 2 $ do
-            req >>= $(logDebug) . T.pack . ("response: "++) . show
+            req qs >>= debug . T.pack . ("response: "++) . show
             liftIO (threadDelay 1000000)
-        $(logDebug) "sending two pings in a batch"
-        reqBatch >>= $(logDebug) . T.pack . ("response: "++) . show
+        debug "sending two pings in a batch"
+        reqBatch qs >>= debug . T.pack . ("response: "++) . show
