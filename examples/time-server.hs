@@ -1,7 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 import Control.Monad
-import Control.Monad.IO.Class
 import Data.Aeson.Types
 import Data.Conduit.Network
 import qualified Data.Foldable as F
@@ -45,11 +44,11 @@ instance ToJSON Res where
 stderrLogger :: Logger
 stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
 
-debug :: (MonadIO m) => T.Text -> m ()
-debug = liftIO . stderrLogger LevelDebug
+debug :: T.Text -> IO ()
+debug = stderrLogger LevelDebug
 
-respond :: (MonadIO m) => Respond Req m Res
-respond TimeReq = (Right . Time) <$> liftIO getCurrentTime
+respond :: Respond Req IO Res
+respond TimeReq = (Right . Time) <$> getCurrentTime
 respond Ping = return $ Right Pong
 
 main :: IO ()
@@ -57,7 +56,7 @@ main = do
   let ss = serverSettings 31337 "::1"
   jsonrpcTCPServer V2 False stderrLogger ss srv
 
-srv :: (MonadIO m) => Session -> m ()
+srv :: Session -> IO ()
 srv qs = do
   debug "listening for new request"
   qM <- receiveBatchRequest qs

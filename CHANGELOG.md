@@ -14,12 +14,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   an action `Session -> m a`. `withSession` replaces `runJSONRPCT` for other transports.
 - Breaking: the library no longer uses `monad-logger`. You provide a `Logger`
   (`Level -> Text -> IO ()`), taken by `withSession`, `jsonrpcTCPClient`, `jsonrpcTCPServer`,
-  `initSession` and `decodeConduit`. Functions need only `MonadIO`. Its levels are `LevelDebug`,
+  `initSession` and `decodeConduit`. Its levels are `LevelDebug`,
   `LevelInfo`, `LevelWarn` and `LevelError`, as in `monad-logger`.
 - Breaking: the API is plain `IO` and the library no longer depends on `unliftio`.
-  `withSession`, `jsonrpcTCPClient` and `jsonrpcTCPServer` take and return `IO` actions
-  (`Session -> IO a`), and `withSession` takes conduits over `IO`. The other functions
-  keep `MonadIO m`. Callers in another monad wrap these calls with their own run-in-IO,
+  The whole API is plain `IO`: `withSession`, `jsonrpcTCPClient` and `jsonrpcTCPServer` take
+  and return `IO` actions (`Session -> IO a`), `withSession` and `decodeConduit` use conduits
+  over `IO`, and no function has a `MonadIO` constraint. Callers in another monad wrap these calls with their own run-in-IO,
   e.g. `withRunInIO` from `unliftio-core`. Threads come from `async`, STM from `stm`.
 - The library no longer depends on `mtl`, `transformers` (directly) or `monad-logger`.
 - Migration: instead of running in `JSONRPCT`, pass the `Session` explicitly and pass

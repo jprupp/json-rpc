@@ -557,8 +557,8 @@ notifTest (qs, ver) =
         _ -> False
 
 srv ::
-  (MonadIO m, FromRequest q, ToJSON r) =>
-  Respond q m r -> Session -> m ()
+  (FromRequest q, ToJSON r) =>
+  Respond q IO r -> Session -> IO ()
 srv respond qs = do
   qM <- receiveRequest qs
   case qM of

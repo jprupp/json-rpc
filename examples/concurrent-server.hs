@@ -3,7 +3,6 @@
 import Control.Concurrent
 import Control.Concurrent.Async
 import Control.Monad
-import Control.Monad.IO.Class
 import Data.Aeson.Types
 import Data.Conduit.Network
 import qualified Data.Foldable as F
@@ -47,11 +46,11 @@ instance ToJSON Res where
 stderrLogger :: Logger
 stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
 
-debug :: (MonadIO m) => T.Text -> m ()
-debug = liftIO . stderrLogger LevelDebug
+debug :: T.Text -> IO ()
+debug = stderrLogger LevelDebug
 
-respond :: (MonadIO m) => Respond Req m Res
-respond TimeReq = (Right . Time) <$> liftIO getCurrentTime
+respond :: Respond Req IO Res
+respond TimeReq = (Right . Time) <$> getCurrentTime
 respond Ping = return $ Right Pong
 
 main :: IO ()
@@ -60,7 +59,7 @@ main = do
   jsonrpcTCPServer V2 False stderrLogger ss $ \qs ->
     withAsync (pinger qs) $ const $ srv qs
 
-srv :: (MonadIO m) => Session -> m ()
+srv :: Session -> IO ()
 srv qs = do
   debug "listening for new request"
   qM <- receiveBatchRequest qs
@@ -79,12 +78,12 @@ srv qs = do
       sendBatchResponse qs $ BatchResponse rs
       srv qs
 
-pinger :: (MonadIO m) => Session -> m ()
+pinger :: Session -> IO ()
 pinger qs = do
   debug "ping client"
   p <- sendRequest qs Ping
   debug $
     T.pack $
       "received " ++ show (p :: Maybe (Either ErrorObj Res))
-  liftIO $ threadDelay 1500000
+  threadDelay 1500000
   pinger qs

@@ -2,7 +2,6 @@
 
 import Control.Concurrent
 import Control.Monad
-import Control.Monad.IO.Class
 import Data.Aeson
 import Data.Aeson.Types
 import Data.Conduit.Network
@@ -49,13 +48,13 @@ handleResponse t =
     Just (Left e) -> error $ fromError e
     Just (Right r) -> r
 
-req :: (MonadIO m) => Session -> m Res
+req :: Session -> IO Res
 req qs = do
   tEM <- sendRequest qs TimeReq
   debug "sending time request"
   return $ handleResponse tEM
 
-reqBatch :: (MonadIO m) => Session -> m [Res]
+reqBatch :: Session -> IO [Res]
 reqBatch qs = do
   debug "sending pings"
   tEMs <- sendBatchRequest qs $ replicate 2 Ping
@@ -64,8 +63,8 @@ reqBatch qs = do
 stderrLogger :: Logger
 stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
 
-debug :: (MonadIO m) => T.Text -> m ()
-debug = liftIO . stderrLogger LevelDebug
+debug :: T.Text -> IO ()
+debug = stderrLogger LevelDebug
 
 main :: IO ()
 main =
@@ -73,6 +72,6 @@ main =
     debug "sending two time requests one second apart"
     replicateM_ 2 $ do
       req qs >>= debug . T.pack . ("response: " ++) . show
-      liftIO (threadDelay 1000000)
+      (threadDelay 1000000)
     debug "sending two pings in a batch"
     reqBatch qs >>= debug . T.pack . ("response: " ++) . show

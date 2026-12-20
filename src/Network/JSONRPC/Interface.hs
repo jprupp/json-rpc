@@ -98,8 +98,8 @@ initSession v ignore lg =
     <*> return lg
 
 -- Log a message, tagged with the library name.
-logWith :: (MonadIO m) => Logger -> Level -> Text -> m ()
-logWith lg lvl msg = liftIO . lg lvl $ "json-rpc: " <> msg
+logWith :: Logger -> Level -> Text -> IO ()
+logWith lg lvl msg = lg lvl $ "json-rpc: " <> msg
 
 -- Conduit to encode JSON to ByteString.
 encodeConduit :: (ToJSON j, Monad m) => ConduitT j ByteString m ()
@@ -108,8 +108,7 @@ encodeConduit = CL.mapM $ \m -> return . L8.toStrict $ encode m
 -- | Conduit to decode incoming messages.  Left Response indicates
 -- a response to send back to sender if parsing JSON fails.
 decodeConduit ::
-  (MonadIO m) =>
-  Logger -> Ver -> ConduitT ByteString (Either Response Value) m ()
+  Logger -> Ver -> ConduitT ByteString (Either Response Value) IO ()
 decodeConduit lg ver = loop Nothing
   where
     -- The state is the continuation of the parser, if a message is partial.
@@ -118,9 +117,9 @@ decodeConduit lg ver = loop Nothing
     process b st ck = handl b Nothing $ maybe (parse json ck) ($ ck) st
 
     handl True _ (Fail "" _ _) =
-      logWith lg LevelDebug "ignoring null string at end of incoming data"
+      liftIO $ logWith lg LevelDebug "ignoring null string at end of incoming data"
     handl b st (Fail i _ _) = do
-      logWith lg LevelError "error parsing incoming message"
+      liftIO $ logWith lg LevelError "error parsing incoming message"
       yield . Left $ OrphanError ver (errorParse i)
       unless b $ loop st
     handl _ _ (Partial k) = loop (Just k)
@@ -132,9 +131,9 @@ decodeConduit lg ver = loop Nothing
 
 -- | Process incoming messages. Do not use this directly unless you know
 -- what you are doing. This is an internal function.
-processIncoming :: (Functor m, MonadIO m) => Session -> m ()
+processIncoming :: Session -> IO ()
 processIncoming sess =
-  join . liftIO . atomically $
+  join . atomically $
     readTBMChan (inCh sess) >>= \case
       Nothing -> flush sess
       Just vE ->
@@ -233,8 +232,8 @@ processIncoming sess =
 -- request is a notification. Just Left contains the error object returned
 -- by server if any. Just Right means response was received just right.
 sendRequest ::
-  (MonadIO m, ToJSON q, ToRequest q, FromResponse r) =>
-  Session -> q -> m (Maybe (Either ErrorObj r))
+  (ToJSON q, ToRequest q, FromResponse r) =>
+  Session -> q -> IO (Maybe (Either ErrorObj r))
 sendRequest qs q =
   sendBatchRequest qs [q] >>= \case
     [] -> return Nothing
@@ -243,15 +242,15 @@ sendRequest qs q =
 -- | Send multiple requests in a batch. If only a single request, do not
 -- put it in a batch.
 sendBatchRequest ::
-  (MonadIO m, ToJSON q, ToRequest q, FromResponse r) =>
-  Session -> [q] -> m [Maybe (Either ErrorObj r)]
+  (ToJSON q, ToRequest q, FromResponse r) =>
+  Session -> [q] -> IO [Maybe (Either ErrorObj r)]
 sendBatchRequest session qs = do
   let v = rpcVer session
       l = lastId session
       s = sentReqs session
       o = outCh session
       k = dead session
-  aps <- liftIO . atomically $ do
+  aps <- atomically $ do
     d <- readTVar k
     aps <- forM qs $ \q ->
       if requestIsNotif q
@@ -273,7 +272,7 @@ sendBatchRequest session qs = do
   if null aps
     then logWith (logger session) LevelDebug "no responses pending"
     else logWith (logger session) LevelDebug "listening for responses if pending"
-  liftIO . atomically $ forM aps $ \(a, pM) ->
+  atomically $ forM aps $ \(a, pM) ->
     case pM of
       Nothing -> return Nothing
       Just p -> do
@@ -289,7 +288,7 @@ sendBatchRequest session qs = do
 -- | Receive requests from remote endpoint. Returns Nothing if incoming
 -- channel is closed or has never been opened. Will reject incoming request
 -- if sent in a batch.
-receiveRequest :: (MonadIO m) => Session -> m (Maybe Request)
+receiveRequest :: Session -> IO (Maybe Request)
 receiveRequest qs = do
   bt <- receiveBatchRequest qs
   case bt of
@@ -302,33 +301,33 @@ receiveRequest qs = do
       return Nothing
 
 -- | Receive batch of requests. Will also accept single requests.
-receiveBatchRequest :: (MonadIO m) => Session -> m (Maybe BatchRequest)
+receiveBatchRequest :: Session -> IO (Maybe BatchRequest)
 receiveBatchRequest qs =
   case reqCh qs of
     Just ch -> do
       logWith (logger qs) LevelDebug "listening for a new request"
-      liftIO . atomically $ readTBMChan ch
+      atomically $ readTBMChan ch
     Nothing -> do
       logWith (logger qs) LevelError "ignoring requests from remote endpoint"
       return Nothing
 
 -- | Send response message. Do not use to respond to a batch of requests.
-sendResponse :: (MonadIO m) => Session -> Response -> m ()
+sendResponse :: Session -> Response -> IO ()
 sendResponse qs r =
-  liftIO . atomically . writeTBMChan (outCh qs) $ MsgResponse r
+  atomically . writeTBMChan (outCh qs) $ MsgResponse r
 
 -- | Send batch of responses. Use to respond to a batch of requests.
-sendBatchResponse :: (MonadIO m) => Session -> BatchResponse -> m ()
+sendBatchResponse :: Session -> BatchResponse -> IO ()
 sendBatchResponse qs (BatchResponse rs) =
-  liftIO . atomically . writeTBMChan (outCh qs) $ MsgBatch $ map MsgResponse rs
+  atomically . writeTBMChan (outCh qs) $ MsgBatch $ map MsgResponse rs
 sendBatchResponse qs (SingleResponse r) =
-  liftIO . atomically . writeTBMChan (outCh qs) $ MsgResponse r
+  atomically . writeTBMChan (outCh qs) $ MsgResponse r
 
 -- | Send any message. Do not use this. Use the other high-level functions
 -- instead. Will not track request ids. Incoming responses to requests sent
 -- using this method will be ignored.
-sendMessage :: (MonadIO m) => Session -> Message -> m ()
-sendMessage qs msg = liftIO . atomically $ writeTBMChan (outCh qs) msg
+sendMessage :: Session -> Message -> IO ()
+sendMessage qs msg = atomically $ writeTBMChan (outCh qs) msg
 
 -- | Create JSON-RPC session around conduits from transport layer.  When
 -- the action returns the session disappears.
@@ -348,12 +347,12 @@ withSession ::
   -- | Output of action
   IO a
 withSession ver ignore lg snk src f = do
-  qs <- liftIO . atomically $ initSession ver ignore lg
+  qs <- atomically $ initSession ver ignore lg
   let inSnk = sinkTBMChan (inCh qs)
       outSrc = sourceTBMChan (outCh qs)
   let reader = do
         runConduit $ src .| decodeConduit lg ver .| inSnk
-        liftIO . atomically . closeTBMChan $ inCh qs
+        atomically . closeTBMChan $ inCh qs
   withAsync reader $
     const $
       withAsync (runConduit $ outSrc .| encodeConduit .| snk) $ \o ->
