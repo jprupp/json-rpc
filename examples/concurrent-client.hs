@@ -2,7 +2,7 @@
 import           Control.Monad
 import           Control.Monad.IO.Class
 import           Data.Aeson
-import           Data.Aeson.Types     hiding (Error)
+import           Data.Aeson.Types
 import           Data.Conduit.Network
 import qualified Data.Foldable        as F
 import           Data.Maybe
@@ -66,7 +66,7 @@ stderrLogger :: Logger
 stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
 
 debug :: MonadIO m => T.Text -> m ()
-debug = liftIO . stderrLogger Debug
+debug = liftIO . stderrLogger LevelDebug
 
 respond :: MonadIO m => Respond Req m Res
 respond TimeReq = (Right . Time) <$> liftIO getCurrentTime

@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   an action `Session -> m a`. `withSession` replaces `runJSONRPCT` for other transports.
 - Breaking: the library no longer uses `monad-logger`. You provide a `Logger`
   (`Level -> Text -> IO ()`), taken by `withSession`, `jsonrpcTCPClient`, `jsonrpcTCPServer`,
-  `initSession` and `decodeConduit`. Functions need only `MonadIO`. The new `Level`
-  constructor `Error` clashes with `Data.Aeson`'s `Result(Error)`: import one qualified or hide it.
+  `initSession` and `decodeConduit`. Functions need only `MonadIO`. Its levels are `LevelDebug`,
+  `LevelInfo`, `LevelWarn` and `LevelError`, as in `monad-logger`.
 - The library no longer depends on `mtl`, `transformers` (directly) or `monad-logger`.
 - Migration: instead of running in `JSONRPCT`, pass the `Session` explicitly and pass
   a `Logger` where you used a logging monad (`\_ _ -> pure ()` to ignore messages).

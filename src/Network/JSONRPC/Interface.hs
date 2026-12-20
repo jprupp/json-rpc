@@ -38,7 +38,7 @@ module Network.JSONRPC.Interface
 ) where
 
 import           Control.Monad
-import           Data.Aeson                 hiding (Error)
+import           Data.Aeson
 import           Data.Aeson.Parser
 import           Data.Aeson.Types           (parseMaybe)
 import           Data.Attoparsec.ByteString
@@ -60,7 +60,7 @@ import           Network.JSONRPC.Data
 import           UnliftIO
 
 -- | Severity of a log message.
-data Level = Debug | Info | Warn | Error
+data Level = LevelDebug | LevelInfo | LevelWarn | LevelError
     deriving (Eq, Ord, Show)
 
 -- | Logging function that the caller provides.
@@ -108,9 +108,9 @@ decodeConduit lg ver = loop Nothing where
     process b st ck = handl b Nothing $ maybe (parse json ck) ($ ck) st
 
     handl True _ (Fail "" _ _) =
-        logWith lg Debug "ignoring null string at end of incoming data"
+        logWith lg LevelDebug "ignoring null string at end of incoming data"
     handl b st (Fail i _ _) = do
-        logWith lg Error "error parsing incoming message"
+        logWith lg LevelError "error parsing incoming message"
         yield . Left $ OrphanError ver (errorParse i)
         unless b $ loop st
     handl _ _ (Partial k) = loop (Just k)
@@ -132,7 +132,7 @@ processIncoming sess =
                 Right v@Object {} -> do
                     single sess v
                     return $ do
-                        logWith (logger sess) Debug "received message"
+                        logWith (logger sess) LevelDebug "received message"
                         processIncoming sess
                 Right v@(Array a) -> do
                     if V.null a
@@ -141,18 +141,18 @@ processIncoming sess =
                             writeTBMChan (outCh sess) $ MsgResponse e
                         else batch sess (V.toList a)
                     return $ do
-                        logWith (logger sess) Debug "received batch"
+                        logWith (logger sess) LevelDebug "received batch"
                         processIncoming sess
                 Right v -> do
                     let e = OrphanError (rpcVer sess) (errorInvalid v)
                     writeTBMChan (outCh sess) $ MsgResponse e
                     return $ do
-                        logWith (logger sess) Warn "got invalid message"
+                        logWith (logger sess) LevelWarn "got invalid message"
                         processIncoming sess
                 Left e -> do
                     writeTBMChan (outCh sess) $ MsgResponse e
                     return $ do
-                        logWith (logger sess) Warn "error parsing JSON"
+                        logWith (logger sess) LevelWarn "error parsing JSON"
                         processIncoming sess
   where
     flush qs = do
@@ -162,8 +162,8 @@ processIncoming sess =
         writeTVar (dead qs) True
         mapM_ ((`putTMVar` Nothing) . snd) $ M.toList m
         return $ do
-            logWith (logger qs) Debug "session is now dead"
-            unless (M.null m) $ logWith (logger qs) Error "requests remained unfulfilled"
+            logWith (logger qs) LevelDebug "session is now dead"
+            unless (M.null m) $ logWith (logger qs) LevelError "requests remained unfulfilled"
     batch qs vs = do
         ts <- catMaybes <$> forM vs (process qs)
         unless (null ts) $
@@ -258,8 +258,8 @@ sendBatchRequest session qs = do
             as  -> unless d $ writeTBMChan o $ MsgBatch $ map MsgRequest as
         return aps
     if null aps
-        then logWith (logger session) Debug "no responses pending"
-        else logWith (logger session) Debug "listening for responses if pending"
+        then logWith (logger session) LevelDebug "no responses pending"
+        else logWith (logger session) LevelDebug "listening for responses if pending"
     liftIO . atomically $ forM aps $ \(a, pM) ->
         case pM of
             Nothing -> return Nothing
@@ -293,10 +293,10 @@ receiveBatchRequest :: MonadIO m => Session -> m (Maybe BatchRequest)
 receiveBatchRequest qs =
     case reqCh qs of
         Just ch -> do
-            logWith (logger qs) Debug "listening for a new request"
+            logWith (logger qs) LevelDebug "listening for a new request"
             liftIO . atomically $ readTBMChan ch
         Nothing -> do
-            logWith (logger qs) Error "ignoring requests from remote endpoint"
+            logWith (logger qs) LevelError "ignoring requests from remote endpoint"
             return Nothing
 
 -- | Send response message. Do not use to respond to a batch of requests.

@@ -45,7 +45,7 @@ stderrLogger :: Logger
 stderrLogger lvl msg = T.hPutStrLn stderr $ T.pack (show lvl) <> ": " <> msg
 
 debug :: MonadIO m => T.Text -> m ()
-debug = liftIO . stderrLogger Debug
+debug = liftIO . stderrLogger LevelDebug
 
 respond :: MonadIO m => Respond Req m Res
 respond TimeReq = (Right . Time) <$> liftIO getCurrentTime
