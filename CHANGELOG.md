@@ -4,6 +4,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## 2.0.0 - Unreleased
+
+### Changed
+- Breaking: no more `JSONRPCT` monad transformer and no more `runJSONRPCT`.
+  The `Session` is an explicit first argument of `sendRequest`, `sendBatchRequest`,
+  `receiveRequest`, `receiveBatchRequest`, `sendResponse`, `sendBatchResponse`,
+  `sendMessage` and `processIncoming`. `jsonrpcTCPClient` and `jsonrpcTCPServer` take
+  an action `Session -> m a`. `withSession` replaces `runJSONRPCT` for other transports.
+- Breaking: the library no longer uses `monad-logger`. You provide a `Logger`
+  (`Level -> Text -> IO ()`), taken by `withSession`, `jsonrpcTCPClient`, `jsonrpcTCPServer`,
+  `initSession` and `decodeConduit`. Its levels are `LevelDebug`,
+  `LevelInfo`, `LevelWarn` and `LevelError`, as in `monad-logger`.
+- Breaking: the API is plain `IO` and the library no longer depends on `unliftio`.
+  The whole API is plain `IO`: `withSession`, `jsonrpcTCPClient` and `jsonrpcTCPServer` take
+  and return `IO` actions (`Session -> IO a`), `withSession` and `decodeConduit` use conduits
+  over `IO`, and no function has a `MonadIO` constraint. Callers in another monad wrap these calls with their own run-in-IO,
+  e.g. `withRunInIO` from `unliftio-core`. Threads come from `async`, STM from `stm`.
+- The library no longer depends on `mtl`, `transformers` (directly) or `monad-logger`.
+- Migration: instead of running in `JSONRPCT`, pass the `Session` explicitly and pass
+  a `Logger` where you used a logging monad (`\_ _ -> pure ()` to ignore messages).
+- The library no longer depends on `time`, which only the examples use.
+- One list of dependencies per component (library, test suite, each example),
+  checked with `-Wunused-packages`.
+- The JSON of `Request`, `Response`, `ErrorObj`, `Id`, `BatchRequest`,
+  `BatchResponse` and `Message` is written once, in `toEncoding`;
+  `toJSON = encodingToValue . toEncoding` (a private helper that reads the
+  encoding's bytes back as a `Value`). The messages have the same keys and
+  values, but the keys are now written in a fixed order (`jsonrpc`, `method`,
+  `id`, `params` in a 2.0 request; `id`, then `result` or `error` in a
+  response), not sorted. The params and results inside the messages stay
+  `Value`s, as before.
+
 ## 1.1.4 - 2026-12-15
 
 ### Changed

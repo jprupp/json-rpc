@@ -1,5 +1,5 @@
 name: json-rpc
-version: 1.1.4
+version: 2.0.0
 synopsis: Fully-featured JSON-RPC 2.0 library
 description: Please see the README on GitHub at <https://github.com/jprupp/json-rpc#readme>
 category: Network
@@ -14,30 +14,29 @@ extra-source-files:
 ghc-options:
 - -Wall
 - -Wcompat
+- -Wunused-packages
 dependencies:
 - base >=4.6 && <5
-- aeson
-- attoparsec-aeson
-- bytestring
-- conduit
-- conduit-extra
-- monad-logger
-- mtl
-- stm-conduit
-- text
-- time
-- unliftio
-- unordered-containers
-- vector
-- QuickCheck
 library:
   source-dirs: src
   exposed-modules:
   - Network.JSONRPC
   dependencies:
+  - aeson
   - attoparsec
+  - async
+  - attoparsec-aeson
+  - bytestring
+  - conduit
+  - conduit-extra
   - deepseq
   - hashable
+  - QuickCheck
+  - stm
+  - stm-conduit
+  - text
+  - unordered-containers
+  - vector
 tests:
   spec:
     main: Spec.hs
@@ -48,21 +47,47 @@ tests:
     - -with-rtsopts=-N
     dependencies:
     - json-rpc
+    - aeson
+    - async
+    - bytestring
+    - conduit
     - hspec
+    - QuickCheck
+    - stm
+    - stm-conduit
+    - unordered-containers
 executables:
   concurrent-client:
     main: examples/concurrent-client.hs
     dependencies:
     - json-rpc
+    - aeson
+    - async
+    - conduit-extra
+    - text
+    - time
   concurrent-server:
     main: examples/concurrent-server.hs
     dependencies:
     - json-rpc
+    - aeson
+    - async
+    - conduit-extra
+    - text
+    - time
   time-client:
     main: examples/time-client.hs
     dependencies:
     - json-rpc
+    - aeson
+    - conduit-extra
+    - text
+    - time
   time-server:
     main: examples/time-server.hs
     dependencies:
     - json-rpc
+    - aeson
+    - conduit-extra
+    - text
+    - time

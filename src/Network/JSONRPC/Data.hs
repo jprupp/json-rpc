@@ -44,6 +44,8 @@ import           Control.Applicative
 import           Control.DeepSeq
 import           Control.Monad
 import           Data.Aeson           (encode)
+import           Data.Aeson.Encoding  (list, text)
+import qualified Data.Aeson.Encoding  as E
 import           Data.Aeson.Types
 import           Data.ByteString      (ByteString)
 import qualified Data.ByteString.Lazy as L
@@ -53,6 +55,7 @@ import           Data.Text            (Text)
 import qualified Data.Text            as T
 import           Data.Text.Encoding
 import           GHC.Generics         (Generic)
+import           Network.JSONRPC.Internal (encodingToValue)
 
 
 --
@@ -75,16 +78,20 @@ instance NFData Request where
     rnf (Notif v m p)     = rnf v `seq` rnf m `seq` rnf p
 
 instance ToJSON Request where
-    toJSON (Request V2 m p i) = object $ case p of
-        Null -> [jr2, "method" .= m, "id" .= i]
-        _    -> [jr2, "method" .= m, "id" .= i, "params" .= p]
-    toJSON (Request V1 m p i) =
-        object ["method" .= m, "params" .= p, "id" .= i]
-    toJSON (Notif V2 m p) = object $ case p of
-        Null -> [jr2, "method" .= m]
-        _    -> [jr2, "method" .= m, "params" .= p]
-    toJSON (Notif V1 m p) =
-      object ["method" .= m, "params" .= p, "id" .= Null]
+    toJSON = encodingToValue . toEncoding
+    toEncoding (Request V2 m p i) =
+        pairs $ jr2 <> "method" .= m <> "id" .= i <> params p
+    toEncoding (Request V1 m p i) =
+        pairs $ "method" .= m <> "params" .= p <> "id" .= i
+    toEncoding (Notif V2 m p) =
+        pairs $ jr2 <> "method" .= m <> params p
+    toEncoding (Notif V1 m p) =
+        pairs $ "method" .= m <> "params" .= p <> "id" .= Null
+
+-- | The params of a JSON-RPC 2.0 message: left out when there are none.
+params :: Value -> Series
+params Null = mempty
+params p    = "params" .= p
 
 class FromRequest q where
     -- | Parser for params Value in JSON-RPC request.
@@ -171,18 +178,19 @@ instance NFData Response where
     rnf (OrphanError v o)     = rnf v `seq` rnf o
 
 instance ToJSON Response where
-    toJSON (Response V1 r i) = object
-        ["id" .= i, "result" .= r, "error" .= Null]
-    toJSON (Response V2 r i) = object
-        [jr2, "id" .= i, "result" .= r]
-    toJSON (ResponseError V1 e i) = object
-        ["id" .= i, "error" .= e, "result" .= Null]
-    toJSON (ResponseError V2 e i) = object
-        [jr2, "id" .= i, "error" .= e]
-    toJSON (OrphanError V1 e) = object
-        ["id" .= Null, "error" .= e, "result" .= Null]
-    toJSON (OrphanError V2 e) = object
-        [jr2, "id" .= Null, "error" .= e]
+    toJSON = encodingToValue . toEncoding
+    toEncoding (Response V1 r i) = pairs $
+        "id" .= i <> "result" .= r <> "error" .= Null
+    toEncoding (Response V2 r i) = pairs $
+        jr2 <> "id" .= i <> "result" .= r
+    toEncoding (ResponseError V1 e i) = pairs $
+        "id" .= i <> "error" .= e <> "result" .= Null
+    toEncoding (ResponseError V2 e i) = pairs $
+        jr2 <> "id" .= i <> "error" .= e
+    toEncoding (OrphanError V1 e) = pairs $
+        "id" .= Null <> "error" .= e <> "result" .= Null
+    toEncoding (OrphanError V2 e) = pairs $
+        jr2 <> "id" .= Null <> "error" .= e
 
 class FromResponse r where
     -- | Parser for result Value in JSON-RPC response.
@@ -266,9 +274,10 @@ instance FromJSON ErrorObj where
     parseJSON v = return $ ErrorVal v
 
 instance ToJSON ErrorObj where
-    toJSON (ErrorObj s i d) = object $ ["message" .= s, "code" .= i]
-        ++ if d == Null then [] else ["data" .= d]
-    toJSON (ErrorVal v) = v
+    toJSON = encodingToValue . toEncoding
+    toEncoding (ErrorObj s i d) = pairs $
+        "message" .= s <> "code" .= i <> (if d == Null then mempty else "data" .= d)
+    toEncoding (ErrorVal v) = toEncoding v
 
 -- | Get a user-friendly string with the error information.
 fromError :: ErrorObj -> String
@@ -319,8 +328,9 @@ instance FromJSON BatchRequest where
     parseJSON _          = mzero
 
 instance ToJSON BatchRequest where
-    toJSON (BatchRequest qs) = toJSON qs
-    toJSON (SingleRequest q) = toJSON q
+    toJSON = encodingToValue . toEncoding
+    toEncoding (BatchRequest qs) = list toEncoding qs
+    toEncoding (SingleRequest q) = toEncoding q
 
 data BatchResponse
     = BatchResponse    { getBatchResponse :: ![Response] }
@@ -337,8 +347,9 @@ instance FromJSON BatchResponse where
     parseJSON _          = mzero
 
 instance ToJSON BatchResponse where
-    toJSON (BatchResponse qs) = toJSON qs
-    toJSON (SingleResponse q) = toJSON q
+    toJSON = encodingToValue . toEncoding
+    toEncoding (BatchResponse qs) = list toEncoding qs
+    toEncoding (SingleResponse q) = toEncoding q
 
 data Message
     = MsgRequest  { getMsgRequest  :: !Request   }
@@ -352,9 +363,10 @@ instance NFData Message where
     rnf (MsgBatch    b) = rnf b
 
 instance ToJSON Message where
-    toJSON (MsgRequest  q) = toJSON q
-    toJSON (MsgResponse r) = toJSON r
-    toJSON (MsgBatch    b) = toJSON b
+    toJSON = encodingToValue . toEncoding
+    toEncoding (MsgRequest  q) = toEncoding q
+    toEncoding (MsgResponse r) = toEncoding r
+    toEncoding (MsgBatch    b) = list toEncoding b
 
 instance FromJSON Message where
     parseJSON v = (MsgRequest   <$> parseJSON v)
@@ -388,8 +400,9 @@ instance FromJSON Id where
     parseJSON _            = mzero
 
 instance ToJSON Id where
-    toJSON (IdTxt s) = toJSON s
-    toJSON (IdInt n) = toJSON n
+    toJSON = encodingToValue . toEncoding
+    toEncoding (IdTxt s) = text s
+    toEncoding (IdInt n) = E.int n
 
 -- | Pretty display a message id. Meant for logs.
 fromId :: Id -> String
@@ -404,7 +417,7 @@ data Ver = V1 -- ^ JSON-RPC 1.0
 instance NFData Ver where
     rnf v = v `seq` ()
 
-jr2 :: Pair
+jr2 :: Series
 jr2 = "jsonrpc" .= ("2.0" :: Text)
 
 parseVer :: Object -> Parser Ver
