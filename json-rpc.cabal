@@ -31,6 +31,7 @@ library
       Network.JSONRPC.Arbitrary
       Network.JSONRPC.Data
       Network.JSONRPC.Interface
+      Network.JSONRPC.Internal
       Paths_json_rpc
   hs-source-dirs:
       src

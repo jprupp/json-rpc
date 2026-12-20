@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The library no longer depends on `time`, which only the examples use.
 - One list of dependencies per component (library, test suite, each example),
   checked with `-Wunused-packages`.
+- The JSON of `Request`, `Response`, `ErrorObj`, `Id`, `BatchRequest`,
+  `BatchResponse` and `Message` is written once, in `toEncoding`;
+  `toJSON = encodingToValue . toEncoding` (a private helper that reads the
+  encoding's bytes back as a `Value`). The messages have the same keys and
+  values, but the keys are now written in a fixed order (`jsonrpc`, `method`,
+  `id`, `params` in a 2.0 request; `id`, then `result` or `error` in a
+  response), not sorted. The params and results inside the messages stay
+  `Value`s, as before.
 
 ## 1.1.4 - 2026-12-15
 
