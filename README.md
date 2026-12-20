@@ -30,7 +30,7 @@ jsonrpcTCPClient V2 False logger (clientSettings 31337 "::1") $ \session ->
     sendRequest session TimeReq
 ```
 
-The library depends on neither `mtl` nor `monad-logger`.
+The library depends on neither `mtl`, `monad-logger` nor `unliftio`; its transport and session functions run in plain `IO`.
 
 ## Building
 

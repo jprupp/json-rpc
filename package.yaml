@@ -24,6 +24,7 @@ library:
   dependencies:
   - aeson
   - attoparsec
+  - async
   - attoparsec-aeson
   - bytestring
   - conduit
@@ -31,9 +32,9 @@ library:
   - deepseq
   - hashable
   - QuickCheck
+  - stm
   - stm-conduit
   - text
-  - unliftio
   - unordered-containers
   - vector
 tests:
@@ -47,12 +48,13 @@ tests:
     dependencies:
     - json-rpc
     - aeson
+    - async
     - bytestring
     - conduit
     - hspec
     - QuickCheck
+    - stm
     - stm-conduit
-    - unliftio
     - unordered-containers
 executables:
   concurrent-client:
@@ -60,19 +62,19 @@ executables:
     dependencies:
     - json-rpc
     - aeson
+    - async
     - conduit-extra
     - text
     - time
-    - unliftio
   concurrent-server:
     main: examples/concurrent-server.hs
     dependencies:
     - json-rpc
     - aeson
+    - async
     - conduit-extra
     - text
     - time
-    - unliftio
   time-client:
     main: examples/time-client.hs
     dependencies:
@@ -81,7 +83,6 @@ executables:
     - conduit-extra
     - text
     - time
-    - unliftio
   time-server:
     main: examples/time-server.hs
     dependencies:
