@@ -16,3 +16,4 @@ dist-newstyle/
 /result
 .stack-work-docs/
 dist-*
+*.cabal
