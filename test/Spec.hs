@@ -17,7 +17,6 @@ import Data.Conduit
 import qualified Data.Conduit.List as CL
 import Data.Conduit.TMChan
 import qualified Data.Foldable as F
-import Data.Function
 import qualified Data.HashMap.Strict as M
 import Data.List
 import Data.Maybe
@@ -307,7 +306,7 @@ testIncomingResponse (reqss', ver, ignore) =
       let f (BatchRequest bt) = bt
           f (SingleRequest rt) = [rt]
        in concatMap f reqs
-    nodup = length (nubBy ((==) `on` getReqId) flatreqs) == length flatreqs
+    nodup = length (nub [i | Request {getReqId = i} <- flatreqs]) == length flatreqs
     responses = [Response v p i | Request v _ p i <- flatreqs]
     msgs = map MsgResponse responses
     sent = do
@@ -350,9 +349,11 @@ testIncomingResponse (reqss', ver, ignore) =
         _ -> error "Unexpected response type"
     getpromise qs res =
       liftIO . atomically $ do
-        let i = getResId res
         snt <- readTVar (sentReqs qs)
-        return $ M.lookup i snt
+        return $ case res of
+          Response {getResId = i} -> M.lookup i snt
+          ResponseError {getResId = i} -> M.lookup i snt
+          OrphanError {} -> Nothing
 
 testSendBatchRequest ::
   ([(ReqNot, Either ErrorObj Value)], Ver, Bool) ->
@@ -373,8 +374,9 @@ testSendBatchRequest (reqnotres, ver, ignore) =
     respond (Request v _ _ i) (Left y) = Just $ ResponseError v y i
     respond (Request v _ _ i) (Right y) = Just $ Response v y i
     respond _ _ = Nothing
-    fulfill req sent =
-      F.forM_ (getReqId req `M.lookup` sent) $ \p ->
+    fulfill Notif {} _ = return ()
+    fulfill req@Request {getReqId = i} sent =
+      F.forM_ (i `M.lookup` sent) $ \p ->
         putTMVar p $
           respond req $
             fromJust $
