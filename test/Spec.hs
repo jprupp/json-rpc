@@ -35,6 +35,9 @@ main = hspec $ do
     prop "checks response fields" (resFields :: Response -> Bool)
     prop "encodes and decodes responses" (testEncodeDecode :: Response -> Bool)
     prop "encodes and decodes messages" (testEncodeDecode :: Message -> Bool)
+    it "takes a result of null for a success, in both versions" $
+      forM_ [V1, V2] $ \v ->
+        Response v Null (IdInt 1) `shouldSatisfy` testEncodeDecode
   describe "conduits" $ do
     prop "encodes messages" testEncodeConduit
     prop "decodes messages" testDecodeConduit
@@ -49,6 +52,8 @@ main = hspec $ do
     prop "sends request batch" testSendBatchRequest
   describe "network client and server" $ do
     prop "communicates" clientTest
+    prop "communicates when the answers are null" $ \ver ->
+      clientTest ([Null, Null], ver)
     prop "sends and receives notifications" notifTest
 
 newtype ReqList = ReqList {getReqList :: [Req]} deriving (Show, Eq)

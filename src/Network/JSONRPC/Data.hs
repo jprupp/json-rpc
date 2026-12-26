@@ -227,7 +227,9 @@ parseVerIdResultError o = do
     i <- o .:? "id"
     r <- o .:? "result" .!= Null
     p <- case v of
-          V1 -> if r == Null then Left <$> o .: "error" else return $ Right r
+          -- An error of null means success, also when the result is null.
+          V1 | r == Null -> maybe (Right r) Left <$> o .: "error"
+             | otherwise -> return $ Right r
           V2 -> maybe (Right r) Left <$> o .:? "error"
     return (v, i, p)
 

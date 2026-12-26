@@ -23,13 +23,10 @@ instance Arbitrary Request where
 
 instance Arbitrary Response where
     arbitrary = oneof
-        [ Response <$> arbitrary <*> res <*> arbitrary
+        [ Response <$> arbitrary <*> arbitrary <*> arbitrary
         , ResponseError <$> arbitrary <*> arbitrary <*> arbitrary
         , OrphanError <$> arbitrary <*> arbitrary
         ]
-      where
-        res = arbitrary `suchThat` (/= Null)
-
 
 instance Arbitrary ErrorObj where
     arbitrary = oneof

@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   response), not sorted. The params and results inside the messages stay
   `Value`s, as before.
 
+### Fixed
+- A 1.0 response with a `result` of `null` and an `error` of `null` is a success
+  with an empty result. It was refused as invalid, so `sendRequest` waited for ever.
+
 ## 1.1.4 - 2026-12-15
 
 ### Changed
