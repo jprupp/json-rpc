@@ -214,13 +214,12 @@ processIncoming sess =
                   m = MsgResponse $ ResponseError v e i
               return $ Just $ Left m
     response qs r = do
-      let hasid =
+      let answered =
             case r of
-              Response {} -> True
-              ResponseError {} -> True
-              OrphanError {} -> False -- Ignore orphan errors
-      when hasid $ do
-        let x = getResId r
+              Response {getResId = i} -> Just i
+              ResponseError {getResId = i} -> Just i
+              OrphanError {} -> Nothing -- Ignore orphan errors
+      forM_ answered $ \x -> do
         m <- readTVar (sentReqs qs)
         case x `M.lookup` m of
           Nothing -> return () -- Ignore orphan responses
