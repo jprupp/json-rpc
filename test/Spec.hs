@@ -337,7 +337,7 @@ testIncomingResponse (reqss', ver, ignore) =
                 F.forM_ rE $ writeTMChan expect
               cli qs expect xs
         MsgBatch resps -> do
-          ps <- catMaybes <$> mapM (getpromise qs . getMsgResponse) resps
+          ps <- catMaybes <$> mapM (getpromise qs) [r | MsgResponse r <- resps]
           when
             (length ps /= length resps)
             (error "Could not find a promise for a batch response")
