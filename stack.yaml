@@ -1,4 +1,4 @@
-resolver: nightly-2026-12-18
+resolver: nightly-2026-12-26
 nix:
   packages:
     - zlib
